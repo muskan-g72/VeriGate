@@ -20,6 +20,9 @@ from app.models.test_case import TestCase
 from app.models.test_suite import TestSuite
 from app.models.user import User
 from app.models.verification_run import VerificationRun
+from app.models.subscription import Subscription
+from app.schemas.billing import BillingSummary, ManualPlanUpdate
+from app.services.quota_service import get_billing_summary
 from app.schemas.admin import (
     AdminIssueResponse,
     AdminProjectOwner,
@@ -32,6 +35,36 @@ from app.schemas.admin import (
 from app.services.report_service import build_admin_statistics
 
 router = APIRouter(prefix="/admin")
+
+
+@router.patch("/users/{user_id}/plan", response_model=BillingSummary)
+def admin_update_user_plan(
+    user_id: uuid.UUID,
+    plan_data: ManualPlanUpdate,
+    _admin: AdminUser,
+    database_session: Annotated[Session, Depends(get_db)],
+) -> dict:
+    user = database_session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    subscription = database_session.scalar(select(Subscription).where(Subscription.user_id == user_id))
+    if subscription is None:
+        subscription = Subscription(user_id=user_id)
+        database_session.add(subscription)
+    old_plan = subscription.plan
+    subscription.plan = plan_data.plan
+    subscription.status = "active"
+    subscription.cancel_at_period_end = False
+    record_audit_event(
+        database_session,
+        user_id=_admin.id,
+        action="subscription_plan_changed",
+        resource_type="user",
+        resource_id=user_id,
+        description=f"Admin {_admin.email} changed {user.email} from {old_plan} to {plan_data.plan}",
+    )
+    database_session.commit()
+    return get_billing_summary(database_session, user_id)
 
 
 @router.get("/statistics", response_model=AdminStatisticsResponse)

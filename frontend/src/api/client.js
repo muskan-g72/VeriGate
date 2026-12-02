@@ -6,8 +6,9 @@ export const apiBaseUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:800
 const TOKEN_KEY = 'verigate_session'
 
 export class ApiError extends Error {
-  constructor(message, status = 0, code = 'request_failed') {
-    super(message); this.name = 'ApiError'; this.status = status; this.code = code
+  constructor(message, status = 0, code = 'request_failed', details = {}) {
+    super(message); this.name = 'ApiError'; this.status = status; this.code = code; this.details = details
+    Object.assign(this, details)
   }
 }
 
@@ -33,8 +34,11 @@ async function request(path, options = {}) {
     clearTimeout(timer)
     const payload = await response.json().catch(() => null)
     if (!response.ok) {
-      const detail = typeof payload?.detail === 'string' ? payload.detail : 'The request could not be completed.'
-      throw new ApiError(detail, response.status, response.status === 401 ? 'unauthorized' : 'request_failed')
+      const detail = payload?.detail
+      const details = detail && typeof detail === 'object' ? detail : {}
+      const message = typeof detail === 'string' ? detail : details.message || 'The request could not be completed.'
+      const code = details.code || (response.status === 401 ? 'unauthorized' : 'request_failed')
+      throw new ApiError(message, response.status, code, details)
     }
     return payload
   } catch (error) {
@@ -119,6 +123,12 @@ export const scheduledRunsApi = {
 export const dashboardApi = {
   summary: (projectId = null) => request(`/api/v1/dashboard/summary${projectId ? `?project_id=${projectId}` : ''}`),
   projectSummary: (projectId) => request(`/api/v1/projects/${projectId}/summary`),
+}
+
+export const billingApi = {
+  summary: () => request('/api/v1/billing/summary'),
+  subscribe: () => request('/api/v1/billing/subscribe', { method: 'POST' }),
+  cancel: () => request('/api/v1/billing/cancel', { method: 'POST' }),
 }
 
 export const projectMembersApi = {
@@ -229,6 +239,9 @@ export const adminApi = {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ is_active: isActive }),
+  }),
+  updateUserPlan: (userId, plan) => request(`/api/v1/admin/users/${userId}/plan`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }),
   }),
   teams: () => request('/api/v1/admin/teams'),
   projects: () => request('/api/v1/admin/projects'),

@@ -10,6 +10,7 @@ from app.api.dependencies import CurrentUser
 from app.api.routes.test_suites import get_owned_test_suite
 from app.core.permissions import (
     EXECUTE_VERIFICATION_ROLES,
+    USE_AI_ANALYSIS_ROLES,
     VIEW_PROJECT_ROLES,
 )
 from app.db.session import get_db
@@ -41,6 +42,7 @@ from app.services.failure_analysis_service import (
     analyze_verification_run,
 )
 from app.services.quality_gate_service import evaluate_completed_run
+from app.services.quota_service import QuotaExceededError
 from app.services.report_generator import sanitize_report_text
 from app.services.run_comparison_service import compare_run_results
 from app.services.test_case_snapshot_service import build_test_case_snapshot, snapshot_value
@@ -485,14 +487,19 @@ async def analyze_verification_run_endpoint(
         verification_run_id=verification_run_id,
         owner_id=current_user.id,
         database_session=database_session,
-        allowed_roles=VIEW_PROJECT_ROLES,
+        allowed_roles=USE_AI_ANALYSIS_ROLES,
     )
 
     target_result_id = request_data.result_id if request_data else None
-    analysis_response = await analyze_verification_run(
-        verification_run,
-        target_result_id=target_result_id,
-    )
+    try:
+        analysis_response = await analyze_verification_run(
+            verification_run,
+            target_result_id=target_result_id,
+            database_session=database_session,
+            billing_user_id=verification_run.test_suite.project.owner_id,
+        )
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=exc.to_detail()) from exc
 
     safe_record_audit_event(
         database_session,
@@ -520,11 +527,16 @@ async def analyze_verification_result_endpoint(
         verification_result_id=verification_result_id,
         owner_id=current_user.id,
         database_session=database_session,
-        allowed_roles=VIEW_PROJECT_ROLES,
+        allowed_roles=USE_AI_ANALYSIS_ROLES,
     )
 
-    analysis = await analyze_failed_result(
-        verification_result,
-        verification_result.test_case,
-    )
+    try:
+        analysis = await analyze_failed_result(
+            verification_result,
+            verification_result.test_case,
+            database_session=database_session,
+            billing_user_id=verification_result.verification_run.test_suite.project.owner_id,
+        )
+    except QuotaExceededError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=exc.to_detail()) from exc
     return analysis

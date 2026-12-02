@@ -123,6 +123,12 @@ Automated test cases define action sequences stored in `automation_steps`:
 
 Upon step failure, Playwright automatically captures a full-page PNG screenshot, Base64-encodes it into an `Evidence` record, and invokes the AI Failure Detective to extract root-cause insights.
 
+## AI Quotas and Billing
+
+AI Failure Detective usage is metered per uncached external-model analysis. Free accounts receive 10 analyses per UTC month and Pro accounts receive 200; deterministic heuristic diagnoses and cached analyses do not consume quota. Project-owner billing applies to member-triggered, pull-request, and report analyses.
+
+For Razorpay Subscriptions, configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `RAZORPAY_PLAN_ID`. Point the Razorpay webhook at `/api/v1/billing/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.halted`, and `subscription.cancelled`. Plan changes are applied only from verified webhooks; admins can use `PATCH /api/v1/admin/users/{user_id}/plan` for local/test-mode plan flips.
+
 ---
 
 ## GitHub Integration
@@ -147,6 +153,10 @@ Configure Google and/or GitHub OAuth with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SEC
 | `POST` | `/api/v1/auth/login` | Login and receive JWT access token | Public |
 | `GET` | `/api/v1/auth/me` | Fetch authenticated user profile | Authenticated |
 | `GET` | `/api/v1/dashboard/summary` | Telemetry, pass rates, and health score | Authenticated |
+| `GET` | `/api/v1/billing/summary` | Current plan, monthly quota and renewal state | Authenticated |
+| `POST` | `/api/v1/billing/subscribe` | Create a Razorpay Pro subscription | Authenticated |
+| `POST` | `/api/v1/billing/cancel` | Cancel Pro at the current period end | Authenticated |
+| `POST` | `/api/v1/billing/webhook` | Process signed, idempotent Razorpay events | HMAC Verified |
 | `GET` / `POST` | `/api/v1/projects` | List or create projects | Authenticated |
 | `GET` / `POST` | `/api/v1/test-suites/<built-in function id>/test-cases` | List or create test cases | Project Member |
 | `POST` | `/api/v1/test-suites/<built-in function id>/verification-runs` | Trigger a verification run (runs Playwright) | Project Member |
@@ -158,6 +168,7 @@ Configure Google and/or GitHub OAuth with `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SEC
 | `POST` | `/api/v1/github/webhook` | Ingest GitHub pull request webhook events | HMAC Verified |
 | `GET` | `/api/v1/admin/statistics` | Retrieve system-wide telemetry | System Admin |
 | `GET` | `/api/v1/admin/users` | List and manage all system users | System Admin |
+| `PATCH` | `/api/v1/admin/users/{user_id}/plan` | Manually switch Free/Pro for testing | System Admin |
 | `GET` | `/api/v1/admin/audit-logs` | Filter and query system audit logs | System Admin |
 
 ---

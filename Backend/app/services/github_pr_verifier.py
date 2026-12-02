@@ -211,7 +211,15 @@ async def run_github_pr_verification(
                 try:
                     if len(comment_analyses) < 3 and asyncio.get_running_loop().time() < analysis_deadline:
                         remaining = max(.1, analysis_deadline - asyncio.get_running_loop().time())
-                        comment_analyses[str(result.id)] = await asyncio.wait_for(analyze_failed_result(result, test_case), timeout=remaining)
+                        comment_analyses[str(result.id)] = await asyncio.wait_for(
+                            analyze_failed_result(
+                                result,
+                                test_case,
+                                database_session=database_session,
+                                billing_user_id=verification_run.test_suite.project.owner_id,
+                            ),
+                            timeout=remaining,
+                        )
                 except Exception as exc:
                     logger.warning(
                         f"AI failure analysis skipped for result {result.id}: {exc}"

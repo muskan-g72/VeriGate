@@ -1,7 +1,12 @@
+import json
 import uuid
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.models.usage_period import UsagePeriod
+from app.services.quota_service import current_period
 
 
 def authenticated_headers(client: TestClient, email: str) -> dict[str, str]:
@@ -238,3 +243,53 @@ def test_analyze_verification_run_llm_fallback_on_error(client: TestClient) -> N
     data = response.json()
     assert data["has_failures"] is True
     assert data["analyses"][0]["analysis_source"] == "heuristic_engine"
+    assert client.get("/api/v1/billing/summary", headers=headers).json()["used"] == 0
+
+
+def test_successful_llm_analysis_is_metered_once_and_cached(client: TestClient) -> None:
+    headers = authenticated_headers(client, "cached.detective@example.com")
+    _, result_id = setup_test_run(client, headers)
+    model_payload = json.dumps({
+        "root_cause": "The rendered page title did not match the assertion.",
+        "failure_category": "Assertion Failure",
+        "confidence": 0.95,
+        "explanation": "The expected and actual title values differ.",
+        "suggested_fix": "Update the expectation or restore the intended title.",
+    })
+
+    class ProviderResponse:
+        status_code = 200
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": model_payload}]}}]}
+
+    provider_call = AsyncMock(return_value=ProviderResponse())
+    with patch("app.services.failure_analysis_service.settings.gemini_api_key", "mock-key"), patch(
+        "app.services.failure_analysis_service.httpx.AsyncClient.post", provider_call
+    ):
+        first = client.post(f"/api/v1/verification-results/{result_id}/analyze", headers=headers)
+        second = client.post(f"/api/v1/verification-results/{result_id}/analyze", headers=headers)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["analysis_source"] == "llm"
+    assert first.json()["root_cause"] == second.json()["root_cause"]
+    assert provider_call.await_count == 1
+    assert client.get("/api/v1/billing/summary", headers=headers).json()["used"] == 1
+
+
+def test_quota_exceeded_returns_structured_upgrade_error(client: TestClient, db_session: Session) -> None:
+    headers = authenticated_headers(client, "limited.detective@example.com")
+    _, result_id = setup_test_run(client, headers)
+    user_id = uuid.UUID(client.get("/api/v1/auth/me", headers=headers).json()["id"])
+    period_start, _ = current_period()
+    db_session.add(UsagePeriod(user_id=user_id, period_start=period_start, ai_analyses_used=10))
+    db_session.commit()
+
+    with patch("app.services.failure_analysis_service.settings.gemini_api_key", "mock-key"):
+        response = client.post(f"/api/v1/verification-results/{result_id}/analyze", headers=headers)
+
+    assert response.status_code == 429
+    assert response.json()["detail"]["code"] == "quota_exceeded"
+    assert response.json()["detail"]["plan"] == "free"
+    assert response.json()["detail"]["limit"] == 10
+    assert response.json()["detail"]["used"] == 10

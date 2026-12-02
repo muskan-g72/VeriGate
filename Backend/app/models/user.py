@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from app.models.project_member import ProjectMember
     from app.models.team_member import TeamMember
     from app.models.verification_run import VerificationRun
+    from app.models.subscription import Subscription
+    from app.models.usage_period import UsagePeriod
 
 
 class User(Base):
@@ -99,6 +101,12 @@ class User(Base):
         cascade="all, delete-orphan",
     )
     oauth_accounts: Mapped[list["OAuthAccount"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    subscription: Mapped["Subscription | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    usage_periods: Mapped[list["UsagePeriod"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 

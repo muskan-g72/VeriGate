@@ -35,6 +35,7 @@ import { UnauthorizedPage } from './pages/UnauthorizedPage'
 import { UserDashboardPage } from './pages/UserDashboardPage'
 import { VerificationRunPage } from './pages/VerificationRunPage'
 import { ScheduledRunsPage } from './pages/ScheduledRunsPage'
+import { BillingPage } from './pages/BillingPage'
 
 function ProtectedRoute({ children, requireAdmin = false }) {
   const { status, isAdmin } = useAuth()
@@ -130,6 +131,7 @@ export default function App() {
           <Route path="evidence" element={<EvidencePage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="access" element={<AccessPage />} />
+        <Route path="billing" element={<BillingPage />} />
           <Route path="role-capabilities" element={<RoleCapabilitiesPage />} />
         </Route>
 

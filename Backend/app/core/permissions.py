@@ -35,10 +35,10 @@ ALL_PROJECT_ROLES = (
 # A single policy map keeps API authorization and the UI's published role matrix
 # aligned.  Add a capability here before using it in a route.
 ROLE_CAPABILITIES: dict[str, frozenset[str]] = {
-    PROJECT_ROLE_OWNER: frozenset({"view", "execute_verification", "manage_test_assets", "manage_project", "manage_members"}),
-    PROJECT_ROLE_MANAGER: frozenset({"view", "execute_verification", "manage_test_assets", "manage_project", "manage_members"}),
-    PROJECT_ROLE_QA_LEAD: frozenset({"view", "execute_verification", "manage_test_assets"}),
-    PROJECT_ROLE_TESTER: frozenset({"view", "execute_verification"}),
+    PROJECT_ROLE_OWNER: frozenset({"view", "execute_verification", "use_ai_analysis", "manage_test_assets", "manage_project", "manage_members"}),
+    PROJECT_ROLE_MANAGER: frozenset({"view", "execute_verification", "use_ai_analysis", "manage_test_assets", "manage_project", "manage_members"}),
+    PROJECT_ROLE_QA_LEAD: frozenset({"view", "execute_verification", "use_ai_analysis", "manage_test_assets"}),
+    PROJECT_ROLE_TESTER: frozenset({"view", "execute_verification", "use_ai_analysis"}),
     PROJECT_ROLE_DEVELOPER: frozenset({"view"}),
     PROJECT_ROLE_VIEWER: frozenset({"view"}),
 }
@@ -50,6 +50,7 @@ def roles_with(capability: str) -> tuple[str, ...]:
 
 VIEW_PROJECT_ROLES = roles_with("view")
 EXECUTE_VERIFICATION_ROLES = roles_with("execute_verification")
+USE_AI_ANALYSIS_ROLES = roles_with("use_ai_analysis")
 MANAGE_TEST_ASSET_ROLES = roles_with("manage_test_assets")
 MANAGE_PROJECT_ROLES = roles_with("manage_project")
 MANAGE_MEMBER_ROLES = roles_with("manage_members")

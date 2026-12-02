@@ -140,7 +140,12 @@ async def build_verification_run_report_data(
                 }
             )
             try:
-                diag = await analyze_failed_result(result, tc)
+                diag = await analyze_failed_result(
+                    result,
+                    tc,
+                    database_session=database_session,
+                    billing_user_id=run.test_suite.project.owner_id,
+                )
                 cat_val = (
                     diag.failure_category.value
                     if hasattr(diag.failure_category, "value")

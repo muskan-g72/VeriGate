@@ -16,6 +16,10 @@ from app.models.user import User
 from app.models.verification_result import VerificationResult
 from app.models.verification_run import VerificationRun
 from app.models.scheduled_run import ScheduledRun
+from app.models.subscription import Subscription
+from app.models.usage_period import UsagePeriod
+from app.models.failure_analysis_record import FailureAnalysisRecord
+from app.models.billing_webhook_event import BillingWebhookEvent
 
 __all__ = [
     "AuditLog",
@@ -38,5 +42,9 @@ __all__ = [
     "VerificationResult",
     "VerificationRun",
     "ScheduledRun",
+    "Subscription",
+    "UsagePeriod",
+    "FailureAnalysisRecord",
+    "BillingWebhookEvent",
 ]
 

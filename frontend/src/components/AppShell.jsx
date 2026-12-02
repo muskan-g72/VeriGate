@@ -14,6 +14,7 @@ import {
   Play,
   Search,
   Settings,
+  CreditCard,
   Shield,
   TestTube2,
   CalendarClock,
@@ -99,6 +100,7 @@ const userNavGroups = [
     'Account',
     [
       [KeyRound, 'Profile / Settings', '/app/access'],
+      [CreditCard, 'Billing & Usage', '/app/billing'],
       [Shield, 'Role Capabilities', '/app/role-capabilities'],
     ],
   ],
@@ -143,6 +145,7 @@ export function AppShell() {
     '/app/insights': 'Insights',
     '/app/requirements': 'Requirements',
     '/app/access': 'Access',
+    '/app/billing': 'Billing & Usage',
     '/app/role-capabilities': 'Role Capabilities',
   }
 

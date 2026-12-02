@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-1.5-flash"
     openai_api_key: str | None = None
     openai_model: str = "gpt-4o-mini"
+    ai_max_input_chars: int = 16000
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+    razorpay_webhook_secret: str | None = None
+    razorpay_plan_id: str | None = None
     github_webhook_secret: str | None = None
     github_token: str | None = None
     github_api_url: str = "https://api.github.com"

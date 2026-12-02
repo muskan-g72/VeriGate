@@ -1,22 +1,68 @@
 import json
+import hashlib
 import logging
 import re
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.test_case import TestCase
 from app.models.verification_result import VerificationResult
 from app.models.verification_run import VerificationRun
+from app.models.failure_analysis_record import FailureAnalysisRecord
 from app.schemas.failure_analysis import (
     FailureAnalysis,
     FailureCategory,
     VerificationRunAnalysisResponse,
 )
+from app.services.quota_service import release_ai_analysis, reserve_ai_analysis
 
 logger = logging.getLogger(__name__)
+
+
+def _bounded_prompt_payload(result: VerificationResult, test_case: TestCase | None) -> dict[str, Any]:
+    """Build a deterministic prompt while enforcing one total input-character budget."""
+    remaining = max(settings.ai_max_input_chars, 1000)
+
+    def take(value: Any) -> Any:
+        nonlocal remaining
+        if value is None:
+            return None
+        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        clipped = text[:remaining]
+        remaining -= len(clipped)
+        return clipped
+
+    return {
+        "test_title": take(test_case.title if test_case else f"Test case {result.test_case_id}"),
+        "test_description": take(test_case.description if test_case else None),
+        "expected_result": take(test_case.expected_result if test_case else None),
+        "actual_result": take(result.actual_result),
+        "failure_message": take(result.failure_message),
+        "stack_trace": take(result.stack_trace),
+        "steps": take(test_case.steps if test_case else None),
+    }
+
+
+def _llm_identity() -> tuple[str, str] | None:
+    if settings.gemini_api_key:
+        return "gemini", settings.gemini_model
+    if settings.openai_api_key:
+        return "openai", settings.openai_model
+    return None
+
+
+def _resolve_billing_user_id(result: VerificationResult) -> uuid.UUID | None:
+    try:
+        return result.verification_run.test_suite.project.owner_id
+    except (AttributeError, TypeError):
+        return None
 
 
 def _extract_evidence_signals(
@@ -253,15 +299,7 @@ async def _query_llm_analysis(
         return None
 
     title = test_case.title if test_case else f"Test case {result.test_case_id}"
-    prompt_payload = {
-        "test_title": title,
-        "test_description": test_case.description if test_case else None,
-        "expected_result": test_case.expected_result if test_case else None,
-        "actual_result": result.actual_result,
-        "failure_message": result.failure_message,
-        "stack_trace": result.stack_trace[:1500] if result.stack_trace else None,
-        "steps": test_case.steps if test_case else None,
-    }
+    prompt_payload = _bounded_prompt_payload(result, test_case)
 
     system_instruction = (
         "You are an expert QA and Software Verification Failure Detective. "
@@ -361,13 +399,67 @@ async def _query_llm_analysis(
 async def analyze_failed_result(
     result: VerificationResult,
     test_case: TestCase | None = None,
+    *,
+    database_session: Session | None = None,
+    billing_user_id: uuid.UUID | None = None,
 ) -> FailureAnalysis:
     evidence_signals = _extract_evidence_signals(result, test_case)
+
+    identity = _llm_identity()
+    billed_user_id = billing_user_id or _resolve_billing_user_id(result)
+    quota_session: Session | None = None
+    input_hash: str | None = None
+
+    if identity and database_session is not None and billed_user_id is not None:
+        provider, model = identity
+        prompt_payload = _bounded_prompt_payload(result, test_case)
+        input_hash = hashlib.sha256(
+            json.dumps(prompt_payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
+        quota_session = Session(bind=database_session.get_bind())
+        cached = quota_session.scalar(
+            select(FailureAnalysisRecord).where(
+                FailureAnalysisRecord.verification_result_id == result.id,
+                FailureAnalysisRecord.input_hash == input_hash,
+                FailureAnalysisRecord.provider == provider,
+                FailureAnalysisRecord.model == model,
+            )
+        )
+        if cached is not None:
+            quota_session.close()
+            return FailureAnalysis.model_validate(cached.analysis)
+        try:
+            reserve_ai_analysis(quota_session, billed_user_id)
+        except Exception:
+            quota_session.close()
+            raise
 
     # Attempt LLM diagnosis if configured
     llm_result = await _query_llm_analysis(result, test_case, evidence_signals)
     if llm_result is not None:
+        if quota_session is not None and input_hash is not None and identity is not None and billed_user_id is not None:
+            provider, model = identity
+            quota_session.add(
+                FailureAnalysisRecord(
+                    verification_result_id=result.id,
+                    billed_user_id=billed_user_id,
+                    input_hash=input_hash,
+                    provider=provider,
+                    model=model,
+                    analysis=llm_result.model_dump(mode="json"),
+                )
+            )
+            try:
+                quota_session.commit()
+            except IntegrityError:
+                quota_session.rollback()
+            finally:
+                quota_session.close()
         return llm_result
+
+    if quota_session is not None and billed_user_id is not None:
+        release_ai_analysis(quota_session, billed_user_id)
+        quota_session.close()
 
     # Fallback to intelligent deterministic heuristic analysis
     return _heuristic_analyze_result(result, test_case, evidence_signals)
@@ -376,6 +468,9 @@ async def analyze_failed_result(
 async def analyze_verification_run(
     verification_run: VerificationRun,
     target_result_id: Any | None = None,
+    *,
+    database_session: Session | None = None,
+    billing_user_id: uuid.UUID | None = None,
 ) -> VerificationRunAnalysisResponse:
     failed_results = [
         res
@@ -400,7 +495,12 @@ async def analyze_verification_run(
 
     analyses: list[FailureAnalysis] = []
     for res in failed_results:
-        analysis = await analyze_failed_result(res, res.test_case)
+        analysis = await analyze_failed_result(
+            res,
+            res.test_case,
+            database_session=database_session,
+            billing_user_id=billing_user_id,
+        )
         analyses.append(analysis)
 
     return VerificationRunAnalysisResponse(

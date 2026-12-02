@@ -1,0 +1,458 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,backgrounds,fit,positioning,shapes.geometric}
+\usepackage[colorlinks=true,allcolors=black]{hyperref}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{doi:#1}}
+\newcommand{\repo}{\href{https://github.com/muskan-g72/VeriGate}{github.com/muskan-g72/VeriGate}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\makeatletter
+\def\ps@vgfooter{%
+  \def\@oddhead{}%
+  \def\@evenhead{}%
+  \def\@oddfoot{\hfil\footnotesize\repo\hfil}%
+  \let\@evenfoot\@oddfoot
+}
+\makeatother
+\pagestyle{vgfooter}
+
+\title{VeriGate: An Integrated Framework for Automated\\
+Software Verification and AI-Assisted Failure Diagnosis}
+
+\author{
+\IEEEauthorblockN{Zaira Iqbal (1024160093)\qquad Muskan (1024160074)}
+\IEEEauthorblockA{\href{mailto:ziqbal_be24@thapar.edu}{ziqbal\_be24@thapar.edu}\qquad
+\href{mailto:mmuskan_be24@thapar.edu}{mmuskan\_be24@thapar.edu}\\
+Department of Computer Science and Engineering\\
+Thapar Institute of Engineering and Technology, Patiala, India}
+}
+
+\begin{document}
+\maketitle
+\thispagestyle{vgfooter}
+
+\begin{abstract}
+Software verification commonly spans disconnected tools for test management, browser automation, evidence storage, defect reporting, and continuous-integration feedback. This fragmentation makes a failed check difficult to connect to its definition, execution context, supporting artifacts, and eventual resolution. VeriGate is a web-based quality-assurance command center that unifies these activities through a React interface, a FastAPI service, PostgreSQL persistence, Playwright-based browser execution, optional language-model-assisted diagnosis, and GitHub pull-request verification. This paper presents an implementation-grounded architecture reconstructed from repository commit \code{087b6d6}, including requirement traceability, versioned test-case snapshots, scheduled runs, quality gates, audit events, and role-capability enforcement. Three complementary architectural views are provided: a layered deployment view, an artifact-traceability model, and an in-depth pull-request execution sequence. Demonstration evidence shows both a successful title assertion and a designed failure with screenshot capture, while the GitHub view records three completed pull-request checks. These observations establish workflow integration, not diagnostic accuracy or performance superiority. A reproducible protocol is therefore proposed for measuring trace completeness, event-level status agreement, execution latency, flakiness, and human-rated diagnostic usefulness. The contribution is a precise, auditable design for connecting verification evidence to development feedback while keeping automated diagnosis advisory and explicitly bounded.
+\end{abstract}
+
+\begin{IEEEkeywords}
+software verification, browser automation, Playwright, continuous integration, failure diagnosis, traceability, FastAPI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Continuous integration (CI) shortens the interval between a code change and verification feedback, but a failed check is not a complete diagnosis. Engineers still need the executed test definition, environment, assertion, logs, screenshot, affected revision, and a record of subsequent action. Failures may be deterministic defects, infrastructure faults, timing effects, or flaky behavior \cite{habchi,haben,parry}. Treating every failure as equivalent can therefore produce incorrect triage and misplaced confidence.
+
+VeriGate addresses the operational gap between planning, execution, evidence, diagnosis, and pull-request feedback. Its implementation combines manual and automated cases, Playwright browser actions, issues, evidence, reports, optional Gemini or OpenAI analysis, deterministic fallback rules, and GitHub status publication \cite{verigate}. The current repository also contains requirement links, quality gates, scheduled execution, immutable test-case snapshots, run comparison, role capabilities, and audit logging. These facilities make the platform more than a test runner: it is a traceability layer over the verification lifecycle.
+
+The research question is not whether integration automatically improves defect detection. Instead, this paper asks: \emph{How can a unified architecture preserve accountable links among test intent, execution, evidence, diagnosis, and code-review feedback?} The answer is developed through four contributions:
+\begin{enumerate}
+    \item an implementation-grounded decomposition of the platform and its trust boundaries;
+    \item a traceability model that distinguishes mutable planning artifacts from immutable run snapshots;
+    \item a detailed sequence for pull-request verification, including failure and degraded-service paths; and
+    \item a reproducible evaluation protocol that separates demonstrated behavior from claims requiring controlled measurement.
+\end{enumerate}
+
+\section{Background and Related Work}
+The oracle problem concerns deciding whether observed behavior is correct \cite{barr}. Browser tests instantiate this problem as assertions over page state, titles, text, and interactions. Programmable web automation is flexible, but authoring and maintenance tradeoffs remain when compared with natural-language and capture-and-replay techniques \cite{leotta}. VeriGate therefore stores explicit action sequences rather than claiming to remove oracle design or maintenance effort.
+
+Flakiness further complicates interpretation. Practitioner evidence links flaky tests to test code, infrastructure, and component interactions \cite{habchi}. Studies of Chromium and rerun-based techniques show that execution failures must be separated from genuine nondeterminism \cite{haben,parryml}. FlakeRake demonstrates that timing-dependent failures may require directed reproduction rather than ordinary reruns \cite{flakerake}. These results motivate preservation of execution evidence and cautious language in candidate diagnoses.
+
+CI research provides the development-feedback context. Travis CI studies connect builds, revisions, and test outcomes \cite{beller,travistorrent}; prioritization research addresses long-running suites \cite{cheng}; and recent analysis of GitHub Actions identifies both project-related and workflow-related failure classes \cite{zheng}. Empirical work also reports the adoption benefits and practical challenges of CI \cite{hilton,vasilescu}. VeriGate does not implement these studies' classifiers; it supplies an integrated record on which comparable measurements could be performed.
+
+Failure grouping and localization offer complementary approaches. Anomaly clustering separates passing from failing executions \cite{almaghairbe}, while likely invariants support fault localization \cite{sahoo}. VeriGate's current failure detective instead uses evidence-aware heuristics or an external language model, so its text must be evaluated independently for consistency and unsupported claims. Table~\ref{tab:prior} summarizes the design implications drawn from prior work.
+
+\begin{table}[t]
+\caption{Prior Work and Architectural Implications}
+\label{tab:prior}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}L{0.23\columnwidth}Y@{}}
+\toprule
+Evidence & Implication for VeriGate \\
+\midrule
+Oracle ambiguity \cite{barr} & Store expected and observed values; do not equate execution with truth. \\
+Flakiness \cite{habchi,haben,flakerake} & Preserve environment and evidence; allow repeated controlled runs. \\
+CI failures \cite{beller,zheng} & Distinguish product, test, workflow, and external-service failures. \\
+Fault localization \cite{almaghairbe,sahoo} & Treat diagnosis as a candidate explanation, not a verified label. \\
+Security standards \cite{jwt,pkce,argon2} & Make authentication, token exchange, and password hashing explicit trust boundaries. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Implementation-Grounded System Design}
+\subsection{Repository Basis and Scope}
+The architecture was inspected at public commit \href{https://github.com/muskan-g72/VeriGate/commit/087b6d60d9241a60e56a8fce8744cf7957af06ad}{\code{087b6d60}} \cite{verigate}. The FastAPI router exposes authentication, projects, members, teams, suites, cases, runs, schedules, issues, reports, requirements, audit logs, dashboards, administration, evidence, quality gates, and GitHub integration. PostgreSQL 16 is the documented persistent store. The frontend is a React 19/Vite single-page application. Browser execution uses asynchronous Playwright with Chromium and a 60-second executor timeout. This paper describes that repository state; screenshots are demonstration observations, not proof that every deployment matches the checkout.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.92\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  component/.style={draw, rounded corners=2pt, align=center, fill=white, minimum width=28mm, minimum height=9mm, inner sep=3pt},
+  external/.style={component, dashed},
+  store/.style={cylinder, shape border rotate=90, aspect=.25, draw, fill=white, minimum height=11mm, minimum width=24mm, align=center},
+  flow/.style={-{Latex[length=2mm]}, thick, draw=black},
+  event/.style={<->, >=Latex, thick, dashed, draw=black},
+  layer/.style={draw=black, dashed, rounded corners=3pt, fill=white, inner sep=5pt}
+]
+\node[component] (spa) {React 19 / Vite SPA\\dashboard and test library};
+\node[component, right=13mm of spa] (api) {FastAPI \code{/api/v1}\\routing and validation};
+\node[component, right=8mm of api] (policy) {JWT / OAuth / RBAC\\project capabilities};
+\node[component, right=8mm of policy] (domain) {domain services\\audit and reporting};
+
+\node[external, below=17mm of spa] (github) {GitHub\\webhook and feedback};
+\node[component, below=17mm of api] (runner) {verification worker\\run and result state};
+\node[component, below=17mm of policy] (pw) {Playwright / Chromium\\actions and assertions};
+\node[component, below=17mm of domain] (diag) {failure analysis\\quality gate};
+
+\node[store, below=17mm of runner] (db) {PostgreSQL 16};
+\node[external, below=17mm of pw] (target) {target web\\application};
+\node[external, below=17mm of diag] (llm) {Gemini / OpenAI\\optional};
+
+\begin{scope}[on background layer]
+\node[layer, fit=(spa), label={[font=\bfseries\scriptsize]above:Presentation}] {};
+\node[layer, fit=(api)(policy)(domain), label={[font=\bfseries\scriptsize]above:Application service}] {};
+\node[layer, fit=(runner)(pw)(diag), label={[font=\bfseries\scriptsize]above:Verification pipeline}] {};
+\node[layer, fit=(github)(db)(target)(llm), label={[font=\bfseries\scriptsize]below:External systems and persistence}] {};
+\end{scope}
+
+\draw[flow] (spa) -- node[above, fill=white, inner sep=1pt]{HTTPS/JSON} (api);
+\draw[flow] (api) -- (policy);
+\draw[flow] (policy) -- (domain);
+\draw[flow] (api) -- (runner);
+\draw[flow] (runner) -- (pw);
+\draw[flow] (pw) -- (diag);
+\draw[flow] (runner) -- (db);
+\draw[flow] (pw) -- (target);
+\draw[flow] (diag) -- (llm);
+\draw[event] (github) -- (runner);
+\end{tikzpicture}
+}%
+\caption{Layered architecture reconstructed from repository routes, services, models, and deployment configuration. Solid arrows carry application data or control; dashed arrows are GitHub events and feedback.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Layering and Responsibility Boundaries}
+Figure~\ref{fig:architecture} separates presentation, API/policy enforcement, verification services, persistence, and external systems. The separation matters because each boundary fails differently. The frontend may lose connectivity without invalidating stored runs; the browser executor may time out while the API and database remain healthy; an external model may be unavailable while deterministic analysis still returns a suggestion; and GitHub publication may fail after a run has completed. Persisting these states prevents a single green or red badge from hiding partial failure.
+
+The backend creates verification runs and result rows before automation. Active automated cases are then executed and mapped to terminal statuses. A failed step may produce a full-page screenshot encoded into an evidence record. Audit events record material actions. Run completion is followed by quality-gate evaluation, while reports and comparison services consume persisted results. This ordering provides a durable record even when downstream feedback cannot be published.
+
+\subsection{Traceability and Immutable Context}
+The domain model links a project to suites, cases, requirements, members, quality gates, issues, and scheduled runs. A verification run links to results, each result links to its test case and evidence, and an issue may point back to the failed result. Current migrations add test-case snapshots so a historical run can retain the executed definition even if the live case is edited later. This distinction is essential: a mutable title or assertion must not silently rewrite the meaning of an old result.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.96\columnwidth}{!}{%
+\begin{tikzpicture}[
+ font=\scriptsize,
+ n/.style={draw=black, rounded corners=2pt, fill=white, align=center, minimum width=18mm, minimum height=6mm},
+ imm/.style={n, double=black, double distance=.5pt},
+ a/.style={-{Latex[length=1.7mm]}, draw=black}
+]
+\node[n] (req) {Requirement};
+\node[n, right=4mm of req] (case) {Test case};
+\node[imm, right=4mm of case] (snap) {Snapshot};
+\node[imm, right=4mm of snap] (result) {Result};
+\node[n, below=8mm of snap] (run) {Run};
+\node[n, below=8mm of result] (evid) {Evidence};
+\node[n, right=4mm of evid] (issue) {Issue};
+\node[n, left=4mm of run] (audit) {Audit event};
+\draw[a] (req) -- (case);
+\draw[a] (case) -- (snap);
+\draw[a] (run) -- (snap);
+\draw[a] (snap) -- (result);
+\draw[a] (result) -- (evid);
+\draw[a] (result) -- (issue);
+\draw[a] (run) -- (audit);
+\end{tikzpicture}
+}%
+\caption{Artifact lineage. Double-bordered nodes freeze execution context; single-bordered nodes may evolve under role-controlled operations.}
+\label{fig:trace}
+\end{figure}
+
+Figure~\ref{fig:trace} presents the minimal evidence chain. Trace completeness can be computed without judging whether the software is correct. For run $r$, let $L_r$ be the set of required links and $P_r$ the links present and resolvable. The structural completeness score is
+\begin{equation}
+T_r = \frac{|P_r \cap L_r|}{|L_r|}.
+\end{equation}
+Required links may include requirement-to-case, run-to-snapshot, result-to-evidence for failures, and PR-to-commit. The metric detects missing context but does not rate evidence quality.
+
+\section{In-Depth Verification Architecture}
+\subsection{Browser Execution Path}
+An automated case stores an ordered list of \code{goto}, \code{click}, \code{fill}, \code{expect\_text}, and \code{expect\_title} steps \cite{playwright}. The executor launches a headless Chromium context, validates each step shape, applies a global timeout, records elapsed time, and attempts full-page capture after an exception. Its result contains status, observed result, failure message, stack trace, duration, and an optional Base64 screenshot. The service translates that transport structure into persistent result and evidence models.
+
+Sequential execution gives deterministic ordering and simple evidence attribution, but it also makes suite time approximately additive. For $n$ cases with startup $s_i$, step time $x_i$, persistence $p_i$, and analysis $a_i$ on failed cases $F$, an upper-level latency model is
+\begin{equation}
+L \approx \sum_{i=1}^{n}(s_i+x_i+p_i)+\sum_{i\in F}a_i+g+c,
+\end{equation}
+where $g$ is gate evaluation and $c$ is GitHub feedback. This is a model for instrumentation, not a measured result.
+
+\subsection{Pull-Request Verification Sequence}
+Figure~\ref{fig:sequence} is the most detailed architectural view. A signed event is accepted only after HMAC verification. The route creates a run associated with repository, PR, and commit identifiers, then dispatches a background verifier. The worker posts a pending status, retrieves active cases, executes automated cases, marks manual cases skipped, analyzes a bounded number of failures within a deadline, evaluates the quality gate, commits the final run, publishes the commit status, and finally attempts an optional PR summary comment. The comment is deliberately additive: its failure does not change the completed verification result.
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.93\textwidth}{!}{%
+\begin{tikzpicture}[
+ font=\scriptsize,
+ stepbox/.style={draw, rounded corners=2pt, fill=white, minimum width=27mm, minimum height=12mm, align=center, inner sep=3pt},
+ decision/.style={diamond, draw=black, fill=white, aspect=2.2, minimum width=27mm, minimum height=11mm, align=center, inner sep=1pt},
+ ext/.style={stepbox, dashed, minimum width=24mm},
+ flow/.style={-{Latex[length=2mm]}, thick, draw=black},
+ reject/.style={-{Latex[length=2mm]}, thick, dashed, draw=black},
+ tag/.style={font=\bfseries\scriptsize, text=black}
+]
+\node[ext] (event) {1. GitHub event\\PR metadata + HMAC};
+\node[decision, right=9mm of event] (verify) {2. signature\\valid?};
+\node[stepbox, right=9mm of verify] (create) {3. create run, results,\\and case snapshots};
+\node[stepbox, right=9mm of create] (pending) {4. publish pending;\\load active cases};
+\node[stepbox, right=9mm of pending] (execute) {5. execute ordered\\Playwright actions};
+\node[stepbox, below=14mm of execute] (persist) {6. persist outcome,\\screenshot, and audit};
+\node[stepbox, left=9mm of persist] (analyze) {7. analyze failures\\at most 3 / 20 s};
+\node[stepbox, left=9mm of analyze] (gate) {8. evaluate quality\\gate rules};
+\node[stepbox, left=9mm of gate] (complete) {9. commit terminal run\\and publication state};
+\node[ext, left=9mm of complete] (feedback) {10. GitHub status\\optional PR comment};
+\node[ext, below=2mm of verify] (rejectbox) {reject event;\\create no run};
+
+\draw[flow] (event) -- (verify);
+\draw[flow] (verify) -- node[tag, above]{valid} (create);
+\draw[reject] (verify) -- node[tag, right]{invalid} (rejectbox);
+\draw[flow] (create) -- (pending);
+\draw[flow] (pending) -- (execute);
+\draw[flow] (execute) -- (persist);
+\draw[flow] (persist) -- (analyze);
+\draw[flow] (analyze) -- (gate);
+\draw[flow] (gate) -- (complete);
+\draw[flow] (complete) -- (feedback);
+\end{tikzpicture}
+}%
+\caption{Detailed pull-request verification sequence derived from the webhook, executor, failure-analysis, quality-gate, commit-status, and PR-comment services. Each connector terminates at a box boundary; the only dashed path is signature rejection.}
+\label{fig:sequence}
+\end{figure*}
+
+\subsection{Failure Analysis and Degraded Operation}
+The analyzer extracts signals from the recorded assertion, stack trace, case definition, and available evidence. If configured, it requests structured JSON from Gemini or OpenAI with an eight-second client timeout; otherwise, or after an external failure, it uses deterministic heuristic rules. The returned category, root cause, confidence, explanation, suggested fix, evidence list, source, and timestamp are presentation-level diagnostic data. They are not persisted ground-truth labels and should not autonomously close issues or approve changes.
+
+Degraded behavior is explicit. No active automated case produces an error status rather than a false success. Manual cases are skipped during CI instead of being counted as passes. External-model failure falls back to heuristics. Failure to publish a status is persisted separately from run outcome. PR comments are attempted after final status and cannot reverse completion. These distinctions reduce coupling and expose where remediation is needed.
+
+\subsection{State Consistency and Quality Gates}
+The implementation keeps case-level and run-level state separate. A result can be \code{pending}, \code{running}, \code{passed}, \code{failed}, \code{blocked}, or \code{skipped}; the run is synchronized from the collection of results. When every result is terminal, the run becomes \code{completed}. If at least one result has started or is terminal while others remain pending, the run is \code{in\_progress}. Otherwise it remains \code{pending}. This aggregation prevents one early pass from prematurely completing a multi-case run.
+
+\begin{figure}[t]
+\centering
+\resizebox{0.96\columnwidth}{!}{%
+\begin{tikzpicture}[
+ font=\scriptsize,
+ s/.style={draw=black, rounded corners=2pt, minimum width=21mm, minimum height=7mm, align=center, fill=white},
+ term/.style={s, double=black, double distance=.5pt},
+ a/.style={-{Latex[length=1.7mm]}, thick, draw=black}
+]
+\node[s] (p) {pending};
+\node[s, right=6mm of p] (r) {running};
+\node[term, right=6mm of r, text width=20mm] (outcome) {terminal result\\passed / failed / blocked};
+\node[term, below=9mm of p] (skip) {skipped};
+\node[s, below=9mm of r] (complete) {run completed};
+\node[s, right=6mm of complete] (gate) {quality gate};
+\node[term, right=6mm of gate, text width=20mm] (decision) {policy outcome\\pass / fail};
+\draw[a] (p) -- (r);
+\draw[a] (p) -- (skip);
+\draw[a] (r) -- (outcome);
+\draw[a] (outcome) -- (complete);
+\draw[a] (skip) -- (complete);
+\draw[a] (complete) -- (gate);
+\draw[a] (gate) -- (decision);
+\end{tikzpicture}
+}%
+\caption{Result and gate state separation. Terminal case outcomes feed a policy evaluation; a gate failure does not rewrite individual results.}
+\label{fig:states}
+\end{figure}
+
+Quality gates are a second decision layer, not another test outcome. A gate may evaluate failed-case count, pass rate, blocked cases, or other configured rules after the run completes. Figure~\ref{fig:states} preserves the distinction: a suite can contain accurate case results while the policy rejects the aggregate. Conversely, status publication can fail even when both the results and gate evaluation are available. Three independent fields are therefore required for diagnosis: execution outcome, gate outcome, and publication outcome.
+
+This separation is especially important for retries. A rerun should create new results linked to a new run or explicit attempt rather than mutate the first failure into a pass. Otherwise an intermittent failure disappears from the evidence trail. The run-comparison service can then report regressions, improvements, case additions/removals, and duration changes while retaining both executions. Snapshot identifiers provide the basis for deciding whether two results executed equivalent definitions.
+
+\subsection{Failure Taxonomy and Recovery Semantics}
+Table~\ref{tab:failure} maps architectural failure sources to observable records and safe recovery. The mapping prevents the generic label ``test failed'' from absorbing configuration and delivery faults. A browser assertion failure is a test result; absence of automated cases is configuration error; an LLM timeout is diagnostic degradation; and a rejected GitHub status is feedback failure. Only the first directly describes the behavior checked by a test.
+
+\begin{table}[t]
+\caption{Failure Source, Evidence, and Recovery}
+\label{tab:failure}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}L{0.22\columnwidth}L{0.30\columnwidth}Y@{}}
+\toprule
+Source & Persisted evidence & Recovery semantics \\
+\midrule
+Assertion/step & Result, message, trace, screenshot & Keep failure; correct product or test. \\
+Browser/target & Timeout or navigation error, duration & Retry under declared policy; retain attempt. \\
+No active cases & Completed run and configuration audit & Publish \code{error}; configure suite. \\
+Model API & Analysis source/error in service logs & Use heuristic; do not change result. \\
+Quality gate & Rule outcomes and aggregate counts & Publish policy failure; preserve cases. \\
+GitHub API & Publication status and bounded error text & Retry feedback idempotently; keep run. \\
+Comment API & Comment status/error & Leave final status and run unchanged. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Reliable retry behavior requires idempotency keys. GitHub supplies delivery identifiers, while a run can be keyed by project, repository, event action, commit SHA, and suite snapshot. The current evaluation should test duplicate webhook delivery explicitly because network retries are normal. An idempotent receiver either returns the existing run or records a new attempt with a deliberate relationship; it must not silently launch indistinguishable duplicate checks.
+
+\subsection{Security and Accountability}
+Authentication uses JWTs, while passwords use Argon2id; OAuth routes implement provider login with PKCE and a one-time exchange code rather than placing a JWT directly in the redirect \cite{jwt,pkce,argon2}. Authorization combines system roles with project roles and granular capabilities. Webhooks use HMAC-SHA256, and project-scoped GitHub tokens can publish status and comments. Audit events capture security and domain actions.
+
+These controls are design evidence, not a security certification. A targeted review should test signature replay, token scope, cross-project object access, JWT expiry and revocation assumptions, audit-log integrity, evidence confidentiality, malicious URLs in browser steps, and prompt injection through page-derived content. In particular, a browser runner that accepts arbitrary targets should be isolated from internal networks and supplied with egress policy in production.
+
+\section{Evaluation Methodology}
+\subsection{Research Questions and Measures}
+A controlled study should answer four questions. \textbf{RQ1}: Does each run preserve complete artifact lineage? Report $T_r$, missing-link categories, and the fraction of failed results with viewable evidence. \textbf{RQ2}: Does GitHub feedback agree with the completed run and quality gate? Report event-level agreement, missing/duplicate events, and publication errors. \textbf{RQ3}: How stable and timely is browser execution? Report median, interquartile range, 95th percentile, timeout rate, and run-to-run outcome agreement. \textbf{RQ4}: Are candidate diagnoses useful and grounded? Independent reviewers should label consistency with the assertion/log/screenshot, actionable next step, and unsupported claims.
+
+For event $e$, define agreement $A_e=1$ only when the persisted terminal outcome and published GitHub state match the predeclared mapping. Overall status agreement is $\bar{A}=N^{-1}\sum_e A_e$. Diagnostic precision must not be computed from the tool's own categories. Human labels should be blinded to provider and should report inter-rater agreement before adjudication.
+
+\subsection{Protocol}
+The study should pin the repository commit, operating system, CPU and memory, Python, Playwright, Chromium, PostgreSQL, and target-application versions. A versioned suite should cover successful navigation, text and title assertions, absent selectors, authentication failure, network delay, target unavailability, and intentionally incorrect expectations. Each case should run repeatedly under baseline and perturbed conditions. Warm-up runs must be excluded by rule rather than after inspecting results.
+
+Instrumentation should timestamp webhook receipt, queue dispatch, browser launch, first action, assertion completion, evidence persistence, analysis start/end, gate evaluation, database commit, status publication, and comment publication. The raw event log permits decomposition of latency and identifies whether a delay belongs to the application, browser, external model, or GitHub. Reruns should retain their relationship to the original execution rather than overwriting it.
+
+For diagnostic assessment, reviewers first inspect the test definition and raw evidence, record their own classification, and only then view the generated suggestion. Each suggestion is rated for (i) factual consistency, (ii) localization specificity, (iii) actionability, and (iv) unsupported detail. Provider, prompt version, fallback use, and evidence fields supplied must be recorded. This design avoids treating fluent output as correctness.
+
+\begin{table}[t]
+\caption{Minimum Reproducibility Record}
+\label{tab:repro}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}L{0.28\columnwidth}Y@{}}
+\toprule
+Category & Recorded fields \\
+\midrule
+Software & Git commit; API/UI, Playwright, Chromium, PostgreSQL versions \\
+Host & OS, CPU, memory, region, container limits \\
+Suite & snapshot IDs, target URLs, steps, timeouts, repetition count \\
+Event path & webhook delivery ID, PR/commit IDs, timestamps, status response \\
+Evidence & assertion, error, stack trace, screenshot checksum and accessibility \\
+Diagnosis & provider/model or fallback, prompt version, latency, reviewer labels \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Demonstration Results}
+\subsection{Observed Application Behavior}
+The demonstration documents four linked workflow views: the automated-case catalog (Fig.~\ref{fig:cases}), a successful result (Fig.~\ref{fig:pass}), a designed failure with evidence (Fig.~\ref{fig:failure}), and pull-request feedback (Fig.~\ref{fig:pr}). The displayed durations are single interface observations, not benchmarks.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/test-cases.png}
+\caption{Automated test-case catalog for the demonstration project.}
+\label{fig:cases}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/passed-run.png}
+\caption{Successful title assertion with expected and observed results.}
+\label{fig:pass}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/failure-demo.png}
+\caption{Designed title mismatch with the assertion error and attached screenshot.}
+\label{fig:failure}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{figures/pr-verifications.png}
+\caption{Pull-request verification history showing three completed checks.}
+\label{fig:pr}
+\end{figure}
+
+The successful case expected and observed ``Example Domain'' and displayed 7.313 seconds. The designed mismatch expected ``Dashboard Home - VeriGate,'' observed ``Example Domain,'' displayed 4.15 seconds, and linked a Playwright screenshot. The PR view shows three passed checks; its 100\% label describes only those three visible records.
+
+\begin{table}[t]
+\caption{Demonstrated Outcomes and Valid Claims}
+\label{tab:results}
+\centering
+\footnotesize
+\begin{tabularx}{\columnwidth}{@{}L{0.22\columnwidth}L{0.22\columnwidth}Y@{}}
+\toprule
+Scenario & Observation & Supported interpretation \\
+\midrule
+Correct title & Passed, 7.313 s & Expected/observed title can be recorded. \\
+Wrong title & Failed, 4.15 s & Deterministic mismatch is surfaced. \\
+Failure evidence & Screenshot attached & Failed result links to captured evidence. \\
+PR history & 3 of 3 shown passed & Commit-linked checks are displayed; no population rate follows. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Repository Verification}
+Static inspection establishes that the demonstrated path has corresponding implementation elements: route registration, run/result models, Playwright execution, screenshot persistence, failure analysis, quality-gate evaluation, GitHub status publication, PR comments, and audit events. The test suite includes focused tests for authentication, role enforcement, Playwright, failure analysis, flaky-test service, GitHub verification/comments, quality gates, report generation, snapshots, schedules, requirements, and comparisons. Static presence and unit tests improve inspectability, but this paper does not convert them into coverage or production-reliability claims.
+
+\section{Discussion and Threats to Validity}
+VeriGate's main architectural benefit is continuity of context. Planning artifacts, execution snapshots, evidence, issue records, and code-review feedback can be navigated as one chain. The design also distinguishes verification truth from delivery status: a completed failed run remains failed even if comment publication is unavailable. This makes operational state more interpretable than a single undifferentiated pipeline badge.
+
+There are important tradeoffs. Sequential browser execution is simple but limits throughput. Base64 evidence in the application database eases association but can increase row and backup size compared with object storage. External model calls add latency, cost, confidentiality concerns, and nondeterministic output. Heuristic fallback improves availability but may produce coarse explanations. Role-capability checks reduce accidental access only if every object path enforces project scope consistently.
+
+Internal validity is limited because demonstration cases were selected and include deliberate failures. Displayed durations may contain browser startup, network variability, and hosting effects. Construct validity is limited because evidence presence is not evidence sufficiency, and a posted status does not prove complete event delivery. External validity is limited to a small e-commerce demonstration and one browser engine. Conclusion validity is limited because no repeated trials, uncertainty intervals, or controlled baseline are available.
+
+Repository inspection also has a temporal threat: architecture can change after the pinned commit. The public code documents intended and tested behavior but does not reveal production secrets, runtime isolation, or infrastructure policy. Finally, the screenshot views expose user names and email addresses; future publications should use redacted or synthetic accounts to minimize personal-data disclosure.
+
+\section{Conclusion and Future Work}
+VeriGate integrates test planning, browser verification, immutable run context, evidence, issues, optional diagnosis, quality gates, audit records, and GitHub feedback. The layered, traceability, and in-depth sequence diagrams clarify how these components cooperate and where failures remain separable. Demonstration evidence confirms a narrow end-to-end presentation path, while the repository supports a broader architectural account. Neither source establishes diagnostic accuracy, throughput, security, or developer-effort reduction.
+
+Future work should execute the proposed repeated-trial protocol, add idempotency measurements for webhook delivery, compare sequential and bounded-parallel execution, externalize large evidence with integrity hashes, and conduct a security review of browser egress and project authorization. Diagnostic experiments should compare heuristic and model-assisted suggestions against blinded human labels and publish both correct explanations and unsupported claims. This evidence would convert an auditable integration design into quantitatively evaluated verification infrastructure.
+
+\IEEEtriggeratref{17}
+\begin{thebibliography}{20}
+\bibitem{barr} E. T. Barr, M. Harman, P. McMinn, M. Shahbaz, and S. Yoo, ``The oracle problem in software testing: A survey,'' \emph{IEEE Trans. Softw. Eng.}, vol. 41, no. 5, pp. 507--525, 2015. \doi{10.1109/TSE.2014.2372785}.
+
+\bibitem{habchi} S. Habchi, G. Haben, M. Papadakis, M. Cordy, and Y. Le Traon, ``A qualitative study on the sources, impacts, and mitigation strategies of flaky tests,'' in \emph{Proc. IEEE ICST}, 2022. \doi{10.1109/ICST53961.2022.00034}.
+
+\bibitem{haben} G. Haben \emph{et al.}, ``The importance of accounting for execution failures when predicting test flakiness,'' in \emph{Proc. IEEE/ACM ASE}, 2024. \doi{10.1145/3691620.3695261}.
+
+\bibitem{parry} O. Parry, G. M. Kapfhammer, M. Hilton, and P. McMinn, ``A survey of flaky tests,'' \emph{ACM Trans. Softw. Eng. Methodol.}, vol. 31, no. 1, 2022. \doi{10.1145/3476105}.
+
+\bibitem{verigate} Z. Iqbal and M. Gulia, ``VeriGate: Software verification and QA command-center platform,'' source repository, commit \code{087b6d6}, Nov. 2026. [Online]. Available: \repo.
+
+\bibitem{beller} M. Beller, G. Gousios, and A. Zaidman, ``Oops, my tests broke the build: An explorative analysis of Travis CI with GitHub,'' in \emph{Proc. IEEE/ACM MSR}, 2017. \doi{10.1109/MSR.2017.62}.
+
+\bibitem{travistorrent} M. Beller, G. Gousios, and A. Zaidman, ``TravisTorrent: Synthesizing Travis CI and GitHub for full-stack research on continuous integration,'' in \emph{Proc. IEEE/ACM MSR}, 2017. \doi{10.1109/MSR.2017.24}.
+
+\bibitem{almaghairbe} R. Almaghairbe and M. Roper, ``Separating passing and failing test executions by clustering anomalies,'' \emph{Softw. Qual. J.}, vol. 25, pp. 803--840, 2017. \doi{10.1007/s11219-016-9339-1}.
+
+\bibitem{parryml} O. Parry, G. M. Kapfhammer, M. Hilton, and P. McMinn, ``Empirically evaluating flaky test detection techniques combining test case rerunning and machine learning models,'' \emph{Empir. Softw. Eng.}, vol. 28, 2023. \doi{10.1007/s10664-023-10307-w}.
+
+\bibitem{flakerake} S. Rahman, A. Massey, W. Lam, A. Shi, and J. Bell, ``Automatically reproducing timing-dependent flaky-test failures,'' in \emph{Proc. IEEE ICST}, pp. 269--280, 2024. \doi{10.1109/ICST60714.2024.00032}.
+
+\bibitem{cheng} R. Cheng, S. Wang, R. Jabbarvand, and D. Marinov, ``Revisiting test-case prioritization on long-running test suites,'' in \emph{Proc. ACM ISSTA}, 2024. \doi{10.1145/3650212.3680307}.
+
+\bibitem{leotta} M. Leotta, F. Ricca, A. Marchetto, and D. Olianas, ``An empirical study to compare three web test automation approaches: NLP-based, programmable, and capture\&replay,'' \emph{J. Softw.: Evol. Process}, vol. 36, no. 5, 2024. \doi{10.1002/smr.2606}.
+
+\bibitem{sahoo} S. K. Sahoo, J. Criswell, C. Geigle, and V. Adve, ``Using likely invariants for automated software fault localization,'' in \emph{Proc. ACM ASPLOS}, 2013. \doi{10.1145/2499368.2451131}.
+
+\bibitem{zheng} L. Zheng \emph{et al.}, ``Why do GitHub Actions workflows fail? An empirical study,'' \emph{ACM Trans. Softw. Eng. Methodol.}, vol. 35, no. 5, Art. no. 139, 2026. \doi{10.1145/3749371}.
+
+\bibitem{playwright} Microsoft, ``Writing tests,'' \emph{Playwright Documentation}, 2026. [Online]. Available: \href{https://playwright.dev/docs/writing-tests}{playwright.dev/docs/writing-tests}.
+
+\bibitem{hilton} M. Hilton, T. Tunnell, K. Huang, D. Marinov, and D. Dig, ``Usage, costs, and benefits of continuous integration in open-source projects,'' in \emph{Proc. IEEE/ACM ASE}, 2016. \doi{10.1145/2970276.2970358}.
+
+\bibitem{vasilescu} B. Vasilescu \emph{et al.}, ``Quality and productivity outcomes relating to continuous integration in GitHub,'' in \emph{Proc. ACM ESEC/FSE}, 2015. \doi{10.1145/2786805.2786850}.
+
+\bibitem{pkce} N. Sakimura, J. Bradley, and N. Agarwal, ``Proof key for code exchange by OAuth public clients,'' RFC 7636, Sep. 2015. \doi{10.17487/RFC7636}.
+
+\bibitem{jwt} M. Jones, J. Bradley, and N. Sakimura, ``JSON Web Token (JWT),'' RFC 7519, May 2015. \doi{10.17487/RFC7519}.
+
+\bibitem{argon2} A. Biryukov, D. Dinu, D. Khovratovich, and S. Josefsson, ``Argon2 memory-hard function for password hashing and proof-of-work applications,'' RFC 9106, Sep. 2021. \doi{10.17487/RFC9106}.
+\end{thebibliography}
+
+\end{document}

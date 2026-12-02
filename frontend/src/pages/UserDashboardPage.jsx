@@ -6,11 +6,12 @@ import {
   Play,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   TestTube2,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { dashboardApi, projectsApi } from '../api/client'
+import { billingApi, dashboardApi, projectsApi } from '../api/client'
 import { useAuth } from '../auth/useAuth'
 
 const formatTime = (value) => {
@@ -25,6 +26,7 @@ export function UserDashboardPage() {
   const { user } = useAuth()
   const [projects, setProjects] = useState([])
   const [summary, setSummary] = useState(null)
+  const [billing, setBilling] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -34,12 +36,14 @@ export function UserDashboardPage() {
     else setLoading(true)
     setError('')
     try {
-      const [projectsList, summaryData] = await Promise.all([
+      const [projectsList, summaryData, billingData] = await Promise.all([
         projectsApi.list(),
         dashboardApi.summary(),
+        billingApi.summary(),
       ])
       setProjects(projectsList || [])
       setSummary(summaryData)
+      setBilling(billingData)
     } catch (err) {
       setError(err.message || 'Failed to load user workspace telemetry.')
     } finally {
@@ -92,6 +96,14 @@ export function UserDashboardPage() {
             Retry
           </button>
         </div>
+      )}
+
+      {billing && (
+        <section className="dashboard-usage-strip" aria-label="AI analysis usage">
+          <div><Sparkles size={16} /><span><strong>{billing.used}/{billing.limit}</strong> AI analyses used · {billing.plan.toUpperCase()} plan</span></div>
+          <div className="usage-progress"><span style={{ width: `${Math.min((billing.used / Math.max(billing.limit, 1)) * 100, 100)}%` }} /></div>
+          <Link to="/app/billing" className="secondary-button">Manage plan</Link>
+        </section>
       )}
 
       {/* Loading */}

@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, CheckCircle2, Lightbulb, LoaderCircle, RefreshCw, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { verificationRunsApi } from '../api/client'
 
 export function AiFailureDetective({ run, onAnalysisComplete }) {
@@ -7,6 +8,7 @@ export function AiFailureDetective({ run, onAnalysisComplete }) {
   const [error, setError] = useState('')
   const [analysisData, setAnalysisData] = useState(null)
   const [selectedResultIndex, setSelectedResultIndex] = useState(0)
+  const [quotaError, setQuotaError] = useState(null)
 
   const failedCount = run?.failed_count ?? 0
   const hasFailures = failedCount > 0 || (run?.results?.some((r) => r.status === 'failed' || r.status === 'blocked'))
@@ -15,13 +17,15 @@ export function AiFailureDetective({ run, onAnalysisComplete }) {
     if (!run?.id) return
     setLoading(true)
     setError('')
+    setQuotaError(null)
     try {
       const data = await verificationRunsApi.analyze(run.id)
       setAnalysisData(data)
       setSelectedResultIndex(0)
       if (onAnalysisComplete) onAnalysisComplete(data)
     } catch (err) {
-      setError(err.message || 'Failed to analyze verification failure.')
+      if (err.code === 'quota_exceeded') setQuotaError(err)
+      else setError(err.message || 'Failed to analyze verification failure.')
     } finally {
       setLoading(false)
     }
@@ -99,6 +103,17 @@ export function AiFailureDetective({ run, onAnalysisComplete }) {
           <button type="button" className="secondary-button" onClick={handleAnalyze}>
             Retry
           </button>
+        </div>
+      )}
+
+      {quotaError && (
+        <div className="quota-modal-backdrop" role="presentation">
+          <div className="quota-modal" role="dialog" aria-modal="true" aria-labelledby="quota-modal-title">
+            <Sparkles size={24} />
+            <h3 id="quota-modal-title">Monthly AI quota reached</h3>
+            <p>You have used {quotaError.used} of {quotaError.limit} analyses on the {quotaError.plan} plan. Heuristic diagnostics remain available.</p>
+            <div className="quota-modal-actions"><button type="button" className="secondary-button" onClick={() => setQuotaError(null)}>Not now</button><Link className="primary-button" to="/app/billing">Upgrade plan</Link></div>
+          </div>
         </div>
       )}
 
