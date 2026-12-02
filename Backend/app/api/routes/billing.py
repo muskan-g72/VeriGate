@@ -70,6 +70,37 @@ async def create_subscription(current_user: CurrentUser, database_session: Datab
     return {"subscription_id": data["id"], "key_id": settings.razorpay_key_id, "plan": "pro"}
 
 
+@router.post("/sync", response_model=BillingSummary)
+async def sync_subscription(current_user: CurrentUser, database_session: DatabaseSession) -> dict:
+    """Reconcile the local plan with Razorpay without trusting the browser callback."""
+    subscription = database_session.scalar(select(Subscription).where(Subscription.user_id == current_user.id))
+    if not subscription or not subscription.gateway_subscription_id:
+        return get_billing_summary(database_session, current_user.id)
+    if not settings.razorpay_key_id or not settings.razorpay_key_secret:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Razorpay billing is not configured")
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            response = await client.get(
+                f"https://api.razorpay.com/v1/subscriptions/{subscription.gateway_subscription_id}",
+                auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
+            )
+        response.raise_for_status()
+        entity = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Unable to verify payment subscription") from exc
+
+    provider_status = str(entity.get("status") or "unknown")
+    event_type = {
+        "active": "subscription.activated",
+        "halted": "subscription.halted",
+        "cancelled": "subscription.cancelled",
+    }.get(provider_status, "subscription.updated")
+    apply_subscription_event(database_session, event_type=event_type, entity=entity)
+    database_session.commit()
+    return get_billing_summary(database_session, current_user.id)
+
+
 @router.post("/cancel", response_model=CancelSubscriptionResponse)
 async def cancel_subscription(current_user: CurrentUser, database_session: DatabaseSession) -> dict:
     subscription = database_session.scalar(select(Subscription).where(Subscription.user_id == current_user.id))

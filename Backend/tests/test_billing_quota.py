@@ -114,6 +114,86 @@ def test_halted_webhook_downgrades_plan(client: TestClient) -> None:
     assert client.get("/api/v1/billing/summary", headers=headers).json()["plan"] == "free"
 
 
+def test_sync_only_upgrades_provider_active_subscription(client: TestClient, db_session: Session) -> None:
+    headers, user_data = register_and_login(client, "sync.billing@example.com")
+    user_id = uuid.UUID(user_data["id"])
+    db_session.add(Subscription(
+        user_id=user_id,
+        plan="free",
+        status="authenticated",
+        gateway="razorpay",
+        gateway_subscription_id="sub_sync_verigate",
+    ))
+    db_session.commit()
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "id": "sub_sync_verigate",
+                "status": "active",
+                "notes": {"verigate_user_id": str(user_id)},
+                "current_start": 1796083200,
+                "current_end": 1798761600,
+            }
+
+    fake_client = AsyncMock()
+    fake_client.get.return_value = FakeResponse()
+    fake_context = AsyncMock()
+    fake_context.__aenter__.return_value = fake_client
+    with (
+        patch("app.api.routes.billing.settings.razorpay_key_id", "rzp_test_key"),
+        patch("app.api.routes.billing.settings.razorpay_key_secret", "test_secret"),
+        patch("app.api.routes.billing.httpx.AsyncClient", return_value=fake_context),
+    ):
+        synced = client.post("/api/v1/billing/sync", headers=headers)
+
+    assert synced.status_code == 200
+    assert synced.json()["plan"] == "pro"
+    assert synced.json()["status"] == "active"
+
+
+def test_sync_does_not_upgrade_authenticated_mandate(client: TestClient, db_session: Session) -> None:
+    headers, user_data = register_and_login(client, "mandate.billing@example.com")
+    user_id = uuid.UUID(user_data["id"])
+    db_session.add(Subscription(
+        user_id=user_id,
+        plan="free",
+        status="created",
+        gateway="razorpay",
+        gateway_subscription_id="sub_authenticated_verigate",
+    ))
+    db_session.commit()
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "id": "sub_authenticated_verigate",
+                "status": "authenticated",
+                "notes": {"verigate_user_id": str(user_id)},
+            }
+
+    fake_client = AsyncMock()
+    fake_client.get.return_value = FakeResponse()
+    fake_context = AsyncMock()
+    fake_context.__aenter__.return_value = fake_client
+    with (
+        patch("app.api.routes.billing.settings.razorpay_key_id", "rzp_test_key"),
+        patch("app.api.routes.billing.settings.razorpay_key_secret", "test_secret"),
+        patch("app.api.routes.billing.httpx.AsyncClient", return_value=fake_context),
+    ):
+        synced = client.post("/api/v1/billing/sync", headers=headers)
+
+    assert synced.status_code == 200
+    assert synced.json()["plan"] == "free"
+    assert synced.json()["status"] == "authenticated"
+
+
 @pytest.mark.skipif(not os.getenv("TEST_POSTGRES_URL"), reason="Set TEST_POSTGRES_URL for the PostgreSQL race test")
 def test_postgres_concurrent_reservations_never_exceed_limit() -> None:
     engine = create_engine(os.environ["TEST_POSTGRES_URL"], pool_pre_ping=True)

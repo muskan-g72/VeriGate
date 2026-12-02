@@ -128,6 +128,7 @@ export const dashboardApi = {
 export const billingApi = {
   summary: () => request('/api/v1/billing/summary'),
   subscribe: () => request('/api/v1/billing/subscribe', { method: 'POST' }),
+  sync: () => request('/api/v1/billing/sync', { method: 'POST' }),
   cancel: () => request('/api/v1/billing/cancel', { method: 'POST' }),
 }
 

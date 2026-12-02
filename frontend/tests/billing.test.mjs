@@ -17,6 +17,25 @@ test('billing summary includes auth and returns usage', async () => {
   assert.deepEqual(await billingApi.summary(), { plan: 'free', used: 3, limit: 10 })
 })
 
+test('billing sync verifies provider state server-side', async () => {
+  sessionStore.set('billing-token')
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, 'http://verigate.test/api/v1/billing/sync')
+    assert.equal(options.method, 'POST')
+    assert.equal(options.headers.get('Authorization'), 'Bearer billing-token')
+    return { ok: true, json: async () => ({ plan: 'pro', status: 'active', used: 0, limit: 200 }) }
+  }
+  assert.equal((await billingApi.sync()).plan, 'pro')
+})
+
+test('billing UI does not claim mandate authorization is a payment', async () => {
+  const page = await readFile(new URL('../src/pages/BillingPage.jsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(page, /Payment received/)
+  assert.match(page, /Mandate authorized/)
+  assert.match(page, /temporary ₹5 mandate-verification charge/)
+  assert.match(page, /Checkout and payments are simulated; no real money moves/)
+})
+
 test('structured quota errors retain upgrade fields', async () => {
   globalThis.fetch = async () => ({
     ok: false, status: 429,

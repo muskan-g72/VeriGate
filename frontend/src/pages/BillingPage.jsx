@@ -24,7 +24,7 @@ export function BillingPage() {
 
   async function refresh() {
     setLoading(true); setError('')
-    try { setSummary(await billingApi.summary()) }
+    try { setSummary(await billingApi.sync()) }
     catch (err) { setError(err.message) }
     finally { setLoading(false) }
   }
@@ -33,20 +33,45 @@ export function BillingPage() {
 
   async function upgrade() {
     setWorking(true); setError(''); setNotice('')
+    let checkoutOpened = false
     try {
       const checkout = await billingApi.subscribe()
       await loadRazorpayCheckout()
+      let checkoutCompleted = false
       const razorpay = new window.Razorpay({
         key: checkout.key_id, subscription_id: checkout.subscription_id,
         name: 'VeriGate', description: 'VeriGate Pro subscription',
         prefill: { name: user?.full_name || '', email: user?.email || '' },
-        handler: () => setNotice('Payment received. Your plan will update after Razorpay confirms the webhook.'),
-        modal: { ondismiss: () => setWorking(false) }, theme: { color: '#8b5cf6' },
+        handler: async () => {
+          checkoutCompleted = true
+          setNotice('Mandate authorized. Verifying the first subscription charge with Razorpay…')
+          try {
+            const latest = await billingApi.sync()
+            setSummary(latest)
+            setNotice(latest.plan === 'pro'
+              ? (latest.test_mode
+                ? 'Test Mode subscription confirmed. Your Pro plan is active; no real money was charged.'
+                : 'Payment confirmed. Your Pro plan is active.')
+              : 'Mandate authorized, but no plan payment is confirmed yet. Your account remains Free until Razorpay activates the subscription.')
+          } catch {
+            setNotice('Mandate authorized. Your account remains Free until Razorpay confirms and activates the subscription.')
+          } finally {
+            setWorking(false)
+          }
+        },
+        modal: { ondismiss: () => {
+          setWorking(false)
+          if (!checkoutCompleted) setNotice('Checkout closed. No plan payment was confirmed and your plan was not changed.')
+        } }, theme: { color: '#8b5cf6' },
       })
-      razorpay.on('payment.failed', (event) => setError(event?.error?.description || 'Payment failed.'))
+      razorpay.on('payment.failed', (event) => {
+        setWorking(false)
+        setError(event?.error?.description || 'Payment failed.')
+      })
       razorpay.open()
+      checkoutOpened = true
     } catch (err) { setError(err.message || 'Unable to start checkout.') }
-    finally { setWorking(false) }
+    finally { if (!checkoutOpened) setWorking(false) }
   }
 
   async function cancel() {
@@ -69,6 +94,7 @@ export function BillingPage() {
       </section>
       {error && <div className="form-alert" role="alert">{error}</div>}
       {notice && <div className="form-success" role="status">{notice}</div>}
+      {summary?.test_mode && <div className="form-success" role="status">Razorpay Test Mode is enabled. Checkout and payments are simulated; no real money moves.</div>}
       <section className="billing-usage-card">
         <div><span className="meta-label">CURRENT PLAN</span><h3>{summary?.plan?.toUpperCase()}</h3></div>
         <div className="billing-usage-copy"><strong>{summary?.used} / {summary?.limit}</strong> AI analyses used this month</div>
@@ -82,7 +108,8 @@ export function BillingPage() {
           <button className="secondary-button" type="button" disabled>{summary?.plan === 'free' ? 'Current plan' : 'Included'}</button>
         </article>
         <article className={`pricing-card pricing-card--pro ${summary?.plan === 'pro' ? 'is-current' : ''}`}>
-          <div className="pricing-kicker"><Sparkles size={13} /> PRO</div><h3>Pro</h3><p className="pricing-price">Configured in Razorpay</p>
+          <div className="pricing-kicker"><Sparkles size={13} /> PRO</div><h3>Pro</h3><p className="pricing-price">₹499 / month</p>
+          <p className="pricing-note">Razorpay may show a temporary ₹5 mandate-verification charge. It is not the ₹499 subscription payment and does not activate Pro.</p>
           <ul><li><Check size={14} /> 200 AI analyses/month</li><li><Check size={14} /> Cached analyses do not consume quota</li><li><Check size={14} /> PR and report AI diagnostics</li></ul>
           {summary?.plan === 'pro' ? <button className="secondary-button" type="button" onClick={cancel} disabled={working || summary.cancel_at_period_end}>{summary.cancel_at_period_end ? 'Cancellation scheduled' : 'Cancel at period end'}</button> : <button className="primary-button" type="button" onClick={upgrade} disabled={working}>{working ? <LoaderCircle size={14} className="spinner" /> : <CreditCard size={14} />} Upgrade with Razorpay</button>}
         </article>

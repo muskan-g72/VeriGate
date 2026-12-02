@@ -10,6 +10,7 @@ PlanName = Literal["free", "pro"]
 class BillingSummary(BaseModel):
     plan: PlanName
     status: str
+    test_mode: bool = False
     limit: int
     used: int
     remaining: int

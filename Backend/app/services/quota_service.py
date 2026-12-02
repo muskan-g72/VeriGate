@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from app.core.config import settings
 from app.models.subscription import Subscription
 from app.models.usage_period import UsagePeriod
 
@@ -61,6 +62,7 @@ def get_billing_summary(database_session: Session, user_id: uuid.UUID) -> dict:
     return {
         "plan": plan,
         "status": subscription.status if subscription else "active",
+        "test_mode": bool(settings.razorpay_key_id and settings.razorpay_key_id.startswith("rzp_test_")),
         "limit": limit,
         "used": int(used),
         "remaining": max(limit - int(used), 0),
