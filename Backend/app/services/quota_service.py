@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -115,17 +115,3 @@ def reserve_ai_analysis(database_session: Session, user_id: uuid.UUID) -> dict:
     summary["used"] = int(used)
     summary["remaining"] = max(limit - int(used), 0)
     return summary
-
-
-def release_ai_analysis(database_session: Session, user_id: uuid.UUID) -> None:
-    period_start, _ = current_period()
-    database_session.execute(
-        update(UsagePeriod)
-        .where(
-            UsagePeriod.user_id == user_id,
-            UsagePeriod.period_start == period_start,
-            UsagePeriod.ai_analyses_used > 0,
-        )
-        .values(ai_analyses_used=UsagePeriod.ai_analyses_used - 1, updated_at=datetime.now(UTC))
-    )
-    database_session.commit()

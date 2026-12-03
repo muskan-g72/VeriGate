@@ -21,7 +21,7 @@ from app.schemas.failure_analysis import (
     FailureCategory,
     VerificationRunAnalysisResponse,
 )
-from app.services.quota_service import release_ai_analysis, reserve_ai_analysis
+from app.services.quota_service import reserve_ai_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -410,24 +410,25 @@ async def analyze_failed_result(
     quota_session: Session | None = None
     input_hash: str | None = None
 
-    if identity and database_session is not None and billed_user_id is not None:
-        provider, model = identity
-        prompt_payload = _bounded_prompt_payload(result, test_case)
-        input_hash = hashlib.sha256(
-            json.dumps(prompt_payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
-        ).hexdigest()
+    if database_session is not None and billed_user_id is not None:
         quota_session = Session(bind=database_session.get_bind())
-        cached = quota_session.scalar(
-            select(FailureAnalysisRecord).where(
-                FailureAnalysisRecord.verification_result_id == result.id,
-                FailureAnalysisRecord.input_hash == input_hash,
-                FailureAnalysisRecord.provider == provider,
-                FailureAnalysisRecord.model == model,
+        if identity:
+            provider, model = identity
+            prompt_payload = _bounded_prompt_payload(result, test_case)
+            input_hash = hashlib.sha256(
+                json.dumps(prompt_payload, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+            ).hexdigest()
+            cached = quota_session.scalar(
+                select(FailureAnalysisRecord).where(
+                    FailureAnalysisRecord.verification_result_id == result.id,
+                    FailureAnalysisRecord.input_hash == input_hash,
+                    FailureAnalysisRecord.provider == provider,
+                    FailureAnalysisRecord.model == model,
+                )
             )
-        )
-        if cached is not None:
-            quota_session.close()
-            return FailureAnalysis.model_validate(cached.analysis)
+            if cached is not None:
+                quota_session.close()
+                return FailureAnalysis.model_validate(cached.analysis)
         try:
             reserve_ai_analysis(quota_session, billed_user_id)
         except Exception:
@@ -457,8 +458,7 @@ async def analyze_failed_result(
                 quota_session.close()
         return llm_result
 
-    if quota_session is not None and billed_user_id is not None:
-        release_ai_analysis(quota_session, billed_user_id)
+    if quota_session is not None:
         quota_session.close()
 
     # Fallback to intelligent deterministic heuristic analysis

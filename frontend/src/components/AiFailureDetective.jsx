@@ -111,7 +111,7 @@ export function AiFailureDetective({ run, onAnalysisComplete }) {
           <div className="quota-modal" role="dialog" aria-modal="true" aria-labelledby="quota-modal-title">
             <Sparkles size={24} />
             <h3 id="quota-modal-title">Monthly AI quota reached</h3>
-            <p>You have used {quotaError.used} of {quotaError.limit} analyses on the {quotaError.plan} plan. Heuristic diagnostics remain available.</p>
+            <p>You have used {quotaError.used} of {quotaError.limit} analyses on the {quotaError.plan} plan. Upgrade to run more diagnoses this month.</p>
             <div className="quota-modal-actions"><button type="button" className="secondary-button" onClick={() => setQuotaError(null)}>Not now</button><Link className="primary-button" to="/app/billing">Upgrade plan</Link></div>
           </div>
         </div>

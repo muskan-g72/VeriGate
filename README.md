@@ -125,7 +125,7 @@ Upon step failure, Playwright automatically captures a full-page PNG screenshot,
 
 ## AI Quotas and Billing
 
-AI Failure Detective usage is metered per uncached external-model analysis. Free accounts receive 10 analyses per UTC month and Pro accounts receive 200; deterministic heuristic diagnoses and cached analyses do not consume quota. Project-owner billing applies to member-triggered, pull-request, and report analyses.
+AI Failure Detective usage is metered per fresh diagnosis, including deterministic heuristic fallbacks. Free accounts receive 10 analyses per UTC month and Pro accounts receive 200; cached external-model analyses do not consume quota. Project-owner billing applies to member-triggered, pull-request, and report analyses.
 
 For Razorpay Subscriptions, configure `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, and `RAZORPAY_PLAN_ID`. Point the Razorpay webhook at `/api/v1/billing/webhook` and subscribe to `subscription.activated`, `subscription.charged`, `subscription.halted`, and `subscription.cancelled`. Plan changes are applied only from verified webhooks; admins can use `PATCH /api/v1/admin/users/{user_id}/plan` for local/test-mode plan flips.
 

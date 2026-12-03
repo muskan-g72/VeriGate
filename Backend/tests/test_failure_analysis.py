@@ -114,6 +114,7 @@ def test_analyze_verification_run_with_assertion_failure(client: TestClient) -> 
     assert "Failure message" in analysis["evidence_used"]
     assert "Stack trace" in analysis["evidence_used"]
     assert analysis["analysis_source"] == "heuristic_engine"
+    assert client.get("/api/v1/billing/summary", headers=headers).json()["used"] == 1
 
 
 def test_analyze_verification_run_with_auth_failure(client: TestClient) -> None:
@@ -243,7 +244,7 @@ def test_analyze_verification_run_llm_fallback_on_error(client: TestClient) -> N
     data = response.json()
     assert data["has_failures"] is True
     assert data["analyses"][0]["analysis_source"] == "heuristic_engine"
-    assert client.get("/api/v1/billing/summary", headers=headers).json()["used"] == 0
+    assert client.get("/api/v1/billing/summary", headers=headers).json()["used"] == 1
 
 
 def test_successful_llm_analysis_is_metered_once_and_cached(client: TestClient) -> None:
